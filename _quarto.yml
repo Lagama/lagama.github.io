@@ -15,3 +15,5 @@ website:
         href: index.qmd
       - text: "Project report"
         href: project.qmd
+      - text: "Final report"
+        href: report.qmd

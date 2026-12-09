@@ -1,0 +1,854 @@
+---
+title: "Project report - Placing unseen species: classifying mammal orders from 2D keypoints"
+subtitle: "Individual coding project"
+author:
+  - name: "Lucas Kruk"
+    affiliation: Department of Computational Cognitive Science, Tilburg University, Netherlands
+format:
+  html:
+    toc: true
+    toc-location: left
+    toc-title: "Contents"
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    code-tools: true
+    theme: cosmo
+    css:
+      - assets/styles.css
+      - assets/sticky-video.css
+    include-after-body: assets/sticky-video.html
+bibliography: references.bib
+execute:
+  warning: false
+engine: jupyter
+jupyter: python3
+---
+
+<div style="display: flex; justify-content: center; align-items: center; gap: 20px;">
+  <img src="images/logoenvisionboxbio.jpg" style="height: 80px; width: auto; object-fit: contain;" />
+  <img src="images/logo-department.png" style="height: 80px; width: auto; object-fit: contain;" />
+  <img src="images/logo-tilburg.png" style="height: 80px; width: auto; object-fit: contain;" />
+</div>
+
+---
+
+# Introduction {.unnumbered}
+
+Pose estimation as a technique has seen a rise in popularity in recent years, being increasingly used to study wildlife behaviour. It allows for translating images of animals to labels showing the location of joints. Pose models, however, are trained on a limited set of species. The AP-10K benchmark, which covered 54 mammal species, demonstrated that models generalize worse to species unlike those seen during training, and that this transfer follows biological distance [@yu2021]. Labelled pose data is not readily available for almost all animal species.
+
+For animals that lack appropriate keypoint data, it is therefore useful to know which known group its body plan resembles. This estimate can guide research on what relative species to train on. Labelled keypoints are lightweight and a standard in the field of computer vision, so a classifier on 17 coordinates is universally compatible with pose models using the same keypoints. Which proportions separate groups is also biologically informative in itself. Geometric morphometrics has shown that anatomical landmarks carry taxonomic signal in standardized specimens such as skulls [@pillay2024], but whether that signal survives in wild photographs, with free posture, varying viewpoint and hidden body parts, is unclear. @parhy2026 compared AP-10K species by skeleton ratios to select training data, but did not classify animals from them.
+
+This report questions whether 2D keypoint proportions can predict taxonomic order on previously unseen species, and how robust this is to missing keypoints. Because keypoints are detected from images, occlusion still affects them. I therefore compare different models against a set of control models that only sees which keypoints are labelled. I then test the models on held-out species and measure how occlusion of keypoints affect performance.
+
+::: {.callout-note title="Report structure"}
+The report is structured as an interactive Quarto notebook. The full IPYNB notebook I developed, including all code cells, is included on this page. The results and graphs are prerendered, since the AP-10K dataset is not included on this server. The original notebook can be downloaded from the Github page this site is hosted on (accessible through the Github button in the navigation bar).
+:::
+
+---
+
+# Notebook setup {.unnumbered}
+
+```{python}
+#| code-summary: "Define imports and paths"
+
+import warnings
+from pathlib import Path
+import json
+import os
+
+import pandas as pd
+import numpy as np
+
+import matplotlib.pyplot as plt
+from matplotlib.patches import Patch, Rectangle
+
+from sklearn.base import clone
+from sklearn.pipeline import make_pipeline
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler
+
+from sklearn.model_selection import StratifiedGroupKFold
+
+from sklearn.dummy import DummyClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+
+from sklearn.metrics import balanced_accuracy_score, confusion_matrix, ConfusionMatrixDisplay, f1_score
+from sklearn.inspection import permutation_importance
+
+SEED = 42
+
+__location__ = Path(os.path.abspath(""))
+ap_10k_path = __location__ / "ap-10k"
+annotations_path = ap_10k_path / "annotations"
+
+```
+
+```{python}
+#| lst-label: lst-constants
+#| code-summary: "Define constants"
+
+ # Define constants
+FAMILY_TO_ORDER = {
+    # Carnivora
+    "Canidae": "Carnivora", "Felidae": "Carnivora", "Mephitidae": "Carnivora",
+    "Mustelidae": "Carnivora", "Procyonidae": "Carnivora", "Ursidae": "Carnivora",
+    # Artiodactyla (even-toed hoofed animals)
+    "Bovidae": "Artiodactyla", "Cervidae": "Artiodactyla", "Giraffidae": "Artiodactyla",
+    "Hippopotamidae": "Artiodactyla", "Suidae": "Artiodactyla",
+    # Perissodactyla (odd-toed hoofed animals)
+    "Equidae": "Perissodactyla", "Rhinocerotidae": "Perissodactyla",
+    # Primates
+    "Cercopithecidae": "Primates", "Hominidae": "Primates",
+    # Rodentia
+    "Castoridae": "Rodentia", "Cricetidae": "Rodentia", "Muridae": "Rodentia", "Sciuridae": "Rodentia",
+    # Single-family orders
+    "Leporidae": "Lagomorpha",
+    "Elephantidae": "Proboscidea",
+    # No annotated animals
+    "Talpidae": "Eulipotyphla", "Vespertilionidae": "Chiroptera",
+}
+
+KEYPOINT_MAP = {
+    "l_eye": 0, "r_eye": 1, "nose": 2, "neck": 3, "root_tail": 4,
+    "l_shoulder": 5, "l_elbow": 6, "l_f_paw": 7,
+    "r_shoulder": 8, "r_elbow": 9, "r_f_paw": 10,
+    "l_hip": 11, "l_knee": 12, "l_b_paw": 13,
+    "r_hip": 14, "r_knee": 15, "r_b_paw": 16,
+}
+
+LIMBS = {
+    "lf": ["l_shoulder", "l_elbow", "l_f_paw"],
+    "rf": ["r_shoulder", "r_elbow", "r_f_paw"],
+    "lb": ["l_hip", "l_knee", "l_b_paw"],
+    "rb": ["r_hip", "r_knee", "r_b_paw"],
+}
+
+# Related orders next to each other
+ORDER_LIST = [
+    # Euarchontoglires
+    "Primates", 
+    "Rodentia", 
+    "Lagomorpha",
+     # Laurasiatheria
+    "Carnivora", 
+    "Artiodactyla",
+    "Perissodactyla",
+     # Afrotheria
+    "Proboscidea"
+    ]
+
+HEAD = [KEYPOINT_MAP["nose"], KEYPOINT_MAP["l_eye"], KEYPOINT_MAP["r_eye"]]
+BODY = [i for i in range(17) if i not in HEAD]
+```
+
+```{python}
+#| code-summary: Small trick - creating a cache to store compute results for easy editing
+#| include: false
+
+import pickle
+
+RECOMPUTE = False
+CACHE_DIR = __location__ / "cache"
+CACHE_DIR.mkdir(exist_ok=True)
+
+
+def cached(name, compute):
+    path = CACHE_DIR / f"{name}.pkl"
+    if RECOMPUTE or not path.exists():
+        result = compute()
+        path.write_bytes(pickle.dumps(result))
+        return result
+    return pickle.loads(path.read_bytes())
+```
+
+# Data
+
+```{python}
+#| code-summary: "Load data from split1 and check data structure for errors"
+def load_annotations(paths):
+    df_list = []
+    for path in paths:
+        with path.open() as f:
+            res = json.load(f)
+
+        images_df = pd.DataFrame(res["images"]).rename(columns={"id": "image_id"})
+        annotations_df = pd.DataFrame(res["annotations"]).rename(columns={"id": "ann_id"})
+        categories_df = (
+            pd.DataFrame(res["categories"])
+            .rename(columns={"id": "category_id", "name": "species", "supercategory": "family"})
+            .drop(columns=["keypoints", "skeleton"])
+        )
+        df = (
+            annotations_df
+            .merge(images_df, on="image_id", how="left", validate="many_to_one")
+            .merge(categories_df, on="category_id", how="left", validate="many_to_one")
+        )
+        df["source"] = path.stem
+        df_list.append(df)
+
+    return pd.concat(df_list, ignore_index=True)
+
+
+def entry_check(df, n_animals=13028, n_images=10015):
+        # Counts
+    assert len(df) == n_animals, f"expected {n_animals} animals, got {len(df)}"
+    assert df["image_id"].nunique() == n_images, \
+        f"expected {n_images} images, got {df['image_id'].nunique()}"
+
+    # Check for duplicate annotation IDs
+    assert df["ann_id"].is_unique, "duplicate annotation ids"
+
+    # Check whether each image is only listed once across all json files
+    files_per_image = df.groupby("image_id")["source"].nunique()
+    assert (files_per_image == 1).all(), \
+        f"{(files_per_image > 1).sum()} images appear in more than one file"
+
+    # Check whether all labels are complete
+    assert df[["species", "family", "file_name"]].notna().all().all(), \
+        "rows missing species, family or file name"
+
+    # Check for correct number of keypoint
+    assert df["keypoints"].map(len).eq(51).all(), "incorrect number of keypoint entries"
+    kps = np.array(df["keypoints"].tolist()).reshape(-1, 17, 3)
+    v = kps[:, :, 2]
+    assert set(np.unique(v)) <= {0, 2}, f"incorrect visibility values: {np.unique(v)}"
+    assert (kps[v == 0][:, :2] == 0).all(), "unlabelled keypoints with non-zero coordinates"
+    assert ((v > 0).sum(axis=1) == df["num_keypoints"].to_numpy()).all(), \
+        "num_keypoints does not match the number of labelled keypoints"
+
+
+split1_files = sorted(annotations_path.glob("*split1.json"))
+total_df = load_annotations(split1_files)
+entry_check(total_df)
+```
+
+```{python}
+#| code-summary: "Include animal order in source data"
+total_df["order"] = total_df["family"].map(FAMILY_TO_ORDER)
+unmapped = total_df.loc[total_df["order"].isna(), "family"].unique()
+assert len(unmapped) == 0, f"families without an order: {unmapped}"
+```
+
+---
+
+```{python}
+#| code-summary: "Print first 5 rows to check dataset structure"
+#| label: tbl-datasetexpl
+#| tbl-cap: "First five rows of the loaded AP-10K dataset"
+total_df.head(5)
+```
+
+```{python}
+#| code-summary: "Keypoints to arrays function"
+def keypoints_to_array(df):
+    # xy: (animals, 17 keypoints, x/y) with NaN for unlabelled points; labelled: (animals, 17)
+    keypoints = np.array(df["keypoints"].tolist(), dtype=float).reshape(-1, 17, 3)
+    xy = keypoints[:, :, :2].copy()
+    labelled = keypoints[:, :, 2] > 0
+    xy[~labelled] = np.nan # (0, 0) would otherwise look like a real position
+    return xy, labelled
+
+
+def check_complete_limbs(labelled):
+    # Check whether all keypoints per limb are True, report False otherwise
+    is_complete_limb = {}
+    for limb, keypoints in LIMBS.items():
+        is_complete_limb[limb] = labelled[:, [KEYPOINT_MAP[p] for p in keypoints]].all(axis=1)
+    return pd.DataFrame(is_complete_limb)
+
+
+xy_all, labelled_all = keypoints_to_array(total_df)
+
+keep = check_complete_limbs(labelled_all).any(axis=1).to_numpy()
+df = total_df[keep].reset_index(drop=True)
+xy, labelled = xy_all[keep], labelled_all[keep] # same mask, so rows stay aligned
+```
+
+AP-10K [@yu2021] contains 10,015 images with 13,028 annotated animals. Each animal datapoint includes 17 COCO-style keypoints, species and family labels. The split-1 annotation files were merged to recreate the complete dataset and checked for consistency (counts, unique identifiers, visibility flags). Families were mapped to seven taxonomic orders. Order is the finest rank at which several classes contain multiple species, which held-out-species evaluation requires.
+
+Calculating limb proportions and angles require complete limbs, so only animals with at least one fully labelled limb were retained. The resulting dataset left `{python} f"{len(df):,}"` animals (@tbl-filter). Unlabelled keypoints were set to NaN instead of their placeholder to prevent them from being interpreted as coordinates (0,0).
+
+```{python}
+#| code-summary: "Calculate before and after limb-filtering metrics"
+#| label: tbl-filter
+#| tbl-cap: "Number of animals per order before and after filtering on at least one complete limb."
+before_n = total_df["order"].value_counts()
+after_n = df["order"].value_counts()
+
+summ = pd.DataFrame({
+    "before": before_n,
+    "after": after_n,
+    "percentage_kept": (after_n / before_n * 100).round(1)
+    })
+
+summ.loc["Total"] = [before_n.sum(), after_n.sum(), round(after_n.sum() / before_n.sum() * 100, 1)]
+summ.astype({"before": int, "after": int})
+```
+
+# Methods
+
+## Features
+
+Fifteen features were derived from the dataset (@tbl-features). Lengths enter as log-ratios, which are invariant to image resolution and camera distance. Left and right sides were averaged, so one visible side suffices.
+
+I determine the rough camera angle of the shot by using width-to-length ratios to approximate the general orientation of the animal, allowing for more accurate slope detection. Joint angles were included, since they can include information on the type of postures certain animals tend to adhere to. All animals were mirrored if needed to be facing right. This was done to accurately calculate the `torso_tilt` and `front_leg_slope` features. Including the tilt of the torso may seem irrelevant. The assumption that most pictures are aligned with the horizon allows for information gain on the orientation the animal was in, which can help in classification (e.g. a swinging monkey versus a standing deer).
+
+| Feature | Definition | Captures |
+|---|---|---|
+| `log_front_lower_upper` | log(elbow–paw / shoulder–elbow) | Front-leg proportions |
+| `log_hind_lower_upper` | log(knee–paw / hip–knee) | Hind-leg proportions |
+| `log_front_hind` | log(front leg / hind leg) | Front vs hind legs |
+| `log_front_hind_upper` | log(front upper / hind upper segment) | Front vs hind legs |
+| `log_front_hind_lower` | log(front lower / hind lower segment) | Front vs hind legs |
+| `log_head_front` | log(nose–neck / front leg) | Head size |
+| `log_head_torso` | log(nose–neck / neck–tail root) | Head size |
+| `log_torso_front` | log(neck–tail root / front leg) | Body length |
+| `log_eyes_head` | log(eye distance / nose–neck) | Partly viewpoint |
+| `log_shoulders_front` | log(shoulder width / front leg) | Partly viewpoint |
+| `log_hips_hind` | log(hip width / hind leg) | Partly viewpoint |
+| `elbow_angle` | Angle shoulder–elbow–paw (°) | Posture |
+| `knee_angle` | Angle hip–knee–paw (°) | Posture |
+| `torso_tilt` | Angle of tail root → neck against horizontal (°) | Upright vs level body |
+| `front_leg_slope` | Angle of shoulder → paw against vertical (°) | Standing vs lying |
+
+: The 15 pose features, computed per side and averaged over left and right where both exist. {#tbl-features}
+
+```{python}
+#| code-summary: "Supporting functions for feature creation from keypoints"
+def facing_direction(xy):
+    # 'left', 'right' or 'unknown' per animal: is the head left or right of the body?
+    nose_x = xy[:, KEYPOINT_MAP["nose"], 0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        eyes_x = np.nanmean(xy[:, [KEYPOINT_MAP["l_eye"], KEYPOINT_MAP["r_eye"]], 0], axis=1)
+        body_x = np.nanmean(xy[:, BODY, 0], axis=1)
+
+    head_x = np.where(np.isnan(nose_x), eyes_x, nose_x)   # nose first, eyes as backup
+
+    direction = np.full(len(xy), "unknown", dtype=object)
+    direction[head_x < body_x] = "left"
+    direction[head_x > body_x] = "right"
+    return direction
+
+
+def mirror(xy):
+    # Flip left-facing animals so all face right, and make y point up
+    xy = xy.copy()
+    direction = facing_direction(xy)
+    xy[direction == "left", :, 0] *= -1
+    xy[:, :, 1] *= -1
+    return xy, direction
+
+
+def get_distance(xy, a, b):
+    # Length of segment a-b for every animal; NaN if either point is missing
+    return np.linalg.norm(xy[:, KEYPOINT_MAP[b]] - xy[:, KEYPOINT_MAP[a]], axis=1)
+
+
+def get_distance_lr(xy, a, b):
+    return get_distance(xy, f"l_{a}", f"l_{b}"), get_distance(xy, f"r_{a}", f"r_{b}")
+
+
+def pool(left, right):
+    # Mean of left and right; uses one side if the other is missing, NaN only if both are missing
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        return np.nanmean(np.stack([left, right]), axis=0)
+
+
+def joint_angle(xy, a, b, c):
+    # Angle at b (degrees) between b->a and b->c. 180 = straight limb
+    u = xy[:, KEYPOINT_MAP[a]] - xy[:, KEYPOINT_MAP[b]]
+    v = xy[:, KEYPOINT_MAP[c]] - xy[:, KEYPOINT_MAP[b]]
+    cos = (u * v).sum(axis=1) / (np.linalg.norm(u, axis=1) * np.linalg.norm(v, axis=1))
+    return np.degrees(np.arccos(np.clip(cos, -1, 1)))
+
+
+def joint_angle_lr(xy, a, b, c):
+    return pool(joint_angle(xy, f"l_{a}", f"l_{b}", f"l_{c}"),
+                joint_angle(xy, f"r_{a}", f"r_{b}", f"r_{c}"))
+
+
+def leg_slope(xy, top, paw):
+    # Angle of top->paw against straight down. 0 = vertical leg, positive = paw forward
+    d = xy[:, KEYPOINT_MAP[paw]] - xy[:, KEYPOINT_MAP[top]]
+    return np.degrees(np.arctan2(d[:, 0], -d[:, 1]))
+```
+
+```{python}
+#| code-summary: "make_features() function - Create 15 different features from a set of keypoints"
+def make_features(xy_raw):
+    xy_m, direction = mirror(xy_raw)
+    unknown = direction == "unknown"
+
+    front_upper_left, front_upper_right = get_distance_lr(xy_m, "shoulder", "elbow")
+    front_lower_left, front_lower_right = get_distance_lr(xy_m, "elbow", "f_paw")
+    hind_upper_left, hind_upper_right = get_distance_lr(xy_m, "hip", "knee")
+    hind_lower_left, hind_lower_right = get_distance_lr(xy_m, "knee", "b_paw")
+
+    front_upper = pool(front_upper_left, front_upper_right)
+    front_lower = pool(front_lower_left, front_lower_right)
+    hind_upper = pool(hind_upper_left, hind_upper_right)
+    hind_lower = pool(hind_lower_left, hind_lower_right)
+
+    # A side's full leg is NaN if one of its segments is missing
+    front_leg = pool(front_upper_left + front_lower_left, front_upper_right + front_lower_right)
+    hind_leg = pool(hind_upper_left + hind_lower_left, hind_upper_right + hind_lower_right)
+
+    head = get_distance(xy_m, "nose", "neck")
+    torso = get_distance(xy_m, "neck", "root_tail")
+    eye_dist = get_distance(xy_m, "l_eye", "r_eye")
+    shoulder_w = get_distance(xy_m, "l_shoulder", "r_shoulder")
+    hip_w = get_distance(xy_m, "l_hip", "r_hip")
+
+    # Torso tilt: a level body gives ~0, front end higher is positive
+    d = xy_m[:, KEYPOINT_MAP["neck"]] - xy_m[:, KEYPOINT_MAP["root_tail"]]
+    torso_tilt = np.degrees(np.arctan2(d[:, 1], d[:, 0]))
+    front_slope = pool(leg_slope(xy_m, "l_shoulder", "l_f_paw"),
+                       leg_slope(xy_m, "r_shoulder", "r_f_paw"))
+
+    # Signed angles are meaningless if the facing direction is unknown
+    torso_tilt[unknown] = np.nan
+    front_slope[unknown] = np.nan
+
+    features = {
+        "log_front_lower_upper": pool(np.log(front_lower_left / front_upper_left),
+                                      np.log(front_lower_right / front_upper_right)),
+        "log_hind_lower_upper": pool(np.log(hind_lower_left / hind_upper_left),
+                                     np.log(hind_lower_right / hind_upper_right)),
+        "log_front_hind": np.log(front_leg / hind_leg),
+        "log_front_hind_upper": np.log(front_upper / hind_upper),
+        "log_front_hind_lower": np.log(front_lower / hind_lower),
+        "log_head_front": np.log(head / front_leg),
+        "log_head_torso": np.log(head / torso),
+        "log_torso_front": np.log(torso / front_leg),
+        "log_eyes_head": np.log(eye_dist / head),
+        "log_shoulders_front": np.log(shoulder_w / front_leg),
+        "log_hips_hind": np.log(hip_w / hind_leg),
+        "elbow_angle": joint_angle_lr(xy_m, "shoulder", "elbow", "f_paw"),
+        "knee_angle": joint_angle_lr(xy_m, "hip", "knee", "b_paw"),
+        "torso_tilt": torso_tilt,
+        "front_leg_slope": front_slope,
+    }
+    return pd.DataFrame(features).replace([np.inf, -np.inf], np.nan), direction
+
+
+def mask_table(labelled):
+    # Which keypoints are labelled (0/1)
+    return pd.DataFrame(labelled.astype(int), columns=KEYPOINT_MAP)
+
+
+X, facing = make_features(xy)
+X_mask = mask_table(labelled)
+```
+
+## Models
+
+The main model employed is a histogram-based gradient-boosted tree classifier. @grinsztajn2022 show that tree ensemble models are relatively strong on small tabular feature sets, which aligns with the data we are working with. The model handles missing values natively, which is crucial given that up to `{python} f"{X.isna().mean().max():.0%}"` of values are missing per feature. Balanced class weights also counter class imbalance. 
+
+Control model as a baseline consisted of a majority-class dummy classifier; a boosted trees model trained on presence flags; which keypoints are labelled per animal. It further included a logistic regression and linear discriminant analysis with median imputation and standardisation. Second checks were done using a logistic regression with presence flags and a random forest model. The presence control is needed to ensure our model captures order through geometry, without relying on only on labelling patterns, such as occlusion of keypoints. Default hyperparameters were used on all models.
+
+Furthermore, three different types of train- and test-data were used to simulate real-world circumstances.
+- **Variant A (seen species).** Five-fold `StratifiedGroupKFold`, stratified by order and grouped by image to ensure multiple animals in one photograph do not span both the training and test sets. Folds were uniformly shared by all models.
+- **Variant B (unseen species).** Leave-one-species-out for the 48 species in the five orders with at least two species (king cheetah held out with cheetah). Lagomorpha and Proboscidea, each a single species, remained in training only. The metric is the share of a held-out species assigned to the correct order.
+- **Variant C (robustness).** Models trained on training data from Variant A were tested on test data with 10–40% of labelled keypoints randomly hidden. Hiding labelled keypoints simulates a pose estimator that misses body parts.
+
+```{python}
+#| code-summary: "Define models and the cross-validation function"
+dummy = DummyClassifier(strategy="most_frequent")
+hgb = HistGradientBoostingClassifier(class_weight="balanced", random_state=SEED)
+rf = RandomForestClassifier(n_estimators=300, min_samples_leaf=2,
+                            class_weight="balanced_subsample", n_jobs=1, random_state=SEED)
+logreg = make_pipeline(SimpleImputer(strategy="median"), StandardScaler(),
+                       LogisticRegression(class_weight="balanced", max_iter=2000))
+lda = make_pipeline(SimpleImputer(strategy="median"), StandardScaler(),
+                    LinearDiscriminantAnalysis())
+
+
+def run_crossvalidation(model, X, y, folds, calc_importance=False):
+    y, folds = np.asarray(y), np.asarray(folds)
+    pred = np.empty(len(y), dtype=object)
+    scores, importances = [], []
+
+    for k in np.unique(folds):
+        train, test = folds != k, folds == k
+        mdl = clone(model)
+        mdl.fit(X[train], y[train]) # Train new model for each fold
+        pred[test] = mdl.predict(X[test])
+
+        scores.append({
+            "fold": k,
+            "macro_f1": f1_score(y[test], pred[test], average="macro", zero_division=0),
+            "balanced_acc": balanced_accuracy_score(y[test], pred[test]),
+        })
+
+        if calc_importance:                             # measured on the unseen test fold
+            r = permutation_importance(mdl, X[test], y[test], scoring="f1_macro",
+                                       n_repeats=10, random_state=SEED, n_jobs=1)
+            importances.append(r.importances_mean)
+
+    assert not pd.isna(pred).any(), "some animals were never predicted"
+    out = {"scores": pd.DataFrame(scores), "pred": pred}
+    if calc_importance:
+        out["importance"] = np.mean(importances, axis=0)
+    return out
+```
+
+---
+
+```{python}
+#| code-summary: "Create stratified folds by order and grouped by image; hardcode the folds into the DataFrame"
+sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
+
+df["fold"] = -1
+for fold, (_, test_idx) in enumerate(sgkf.split(df, y=df["order"], groups=df["image_id"])):
+    df.loc[test_idx, "fold"] = fold
+
+assert (df["fold"] >= 0).all(), "some animals got no fold"
+assert (df.groupby("image_id")["fold"].nunique() == 1).all(), "an image is split across folds"
+
+y = df["order"].to_numpy()
+folds = df["fold"].to_numpy()
+```
+
+### Seen species (variant A)
+
+```{python}
+#| code-summary: "Run all models on seen data (variant A)"
+Xv = X.to_numpy()
+Xm = X_mask.to_numpy()
+
+MAIN_MODEL = "Boosted trees (keypoint data)"
+PRESENCE = "Boosted trees (keypoint presence)"
+MAJORITY = "Majority class"
+LOGREG = "Logistic regression (keypoint data)"
+
+experiments = {
+    MAJORITY: (dummy, Xv, False),
+    PRESENCE: (hgb, Xm, False),
+    LOGREG: (logreg, Xv, False),
+    "Logistic regression (keypoint data + presence)": (logreg, np.hstack([Xv, Xm]), False),
+    "LDA (keypoint data)": (lda, Xv, False),
+    "Random forest (keypoint data)": (rf, Xv, False),
+    MAIN_MODEL: (hgb, Xv, True),
+}
+
+def run_all_models():
+    model_results = {}
+    for name, (model, data, calc_importance) in experiments.items():
+        model_results[name] = run_crossvalidation(model, data, y, folds, calc_importance)
+    return model_results
+
+
+model_results = cached("model_results", run_all_models) # CACHE
+
+summary = (
+    pd.concat({name: r["scores"][["macro_f1", "balanced_acc"]] for name, r in model_results.items()})
+    .groupby(level=0, sort=False)
+    .agg(["mean", "std"])
+)
+```
+
+### Unseen species (variant B)
+
+```{python}
+#| code-summary: "Leave one species out"
+cm_main = confusion_matrix(y, model_results[MAIN_MODEL]["pred"], labels=ORDER_LIST, normalize="true")
+
+n_species = df.groupby("order")["species"].nunique()
+multi_species_orders = n_species[n_species >= 2].index
+
+# Colour morphs of one species are held out together, or the "unseen" species isn't unseen
+HOLDOUT_GROUP = {"king cheetah": "cheetah"}
+df["holdout"] = df["species"].replace(HOLDOUT_GROUP)
+
+def leave_one_species_out():
+    rows = []
+    for s in sorted(df.loc[df["order"].isin(multi_species_orders), "holdout"].unique()):
+        test = (df["holdout"] == s).to_numpy()
+        mdl = clone(hgb).fit(Xv[~test], y[~test])
+        p = mdl.predict(Xv[test])
+        shares = pd.Series(p).value_counts(normalize=True)      # share predicted as each order
+        rows.append({"species": s, "order": y[test][0], "n": int(test.sum()),
+                     "recall": (p == y[test]).mean(), **shares.to_dict()})
+    return pd.DataFrame(rows).fillna(0).sort_values("recall")
+
+
+loso = cached("loso", leave_one_species_out) # CACHE
+
+compare = pd.DataFrame({
+    "Seen species": pd.Series(np.diag(cm_main), index=ORDER_LIST),
+    "Unseen species": loso.groupby("order")["recall"].mean(),
+}).dropna().round(2)
+```
+
+### Robustness to missing keypoints (variant C)
+
+```{python}
+#| code-summary: "Hide keypoints in the test fold and re-score"
+def degrade(xy_raw, perc, seed=SEED):
+    # Hide a share `perc` of the labelled keypoints
+    xy = xy_raw.copy()
+    rng = np.random.default_rng(seed)
+    labelled = ~np.isnan(xy[:, :, 0])
+    hide = labelled & (rng.random(labelled.shape) < perc)
+    xy[hide] = np.nan
+    return xy, ~np.isnan(xy[:, :, 0])
+
+
+FRACS = [0.0, 0.1, 0.2, 0.3, 0.4]
+SEEDS = [0, 1, 2]
+
+degrade_models = {MAIN_MODEL: (hgb, "pose"), LOGREG: (logreg, "pose"),
+                  PRESENCE: (hgb, "mask"), MAJORITY: (dummy, "pose")}
+
+
+def robustness_experiment():
+    conditions = {}
+    for frac in FRACS:
+        for seed in (SEEDS if frac > 0 else [0]):
+            xy_d, lab_d = degrade(xy, frac, seed=seed)
+            conditions[(frac, seed)] = {"pose": make_features(xy_d)[0].to_numpy(),
+                                        "mask": mask_table(lab_d).to_numpy()}
+
+    clean = {"pose": Xv, "mask": Xm}
+
+    rows = []
+    for k in np.unique(folds):
+        train, test = folds != k, folds == k
+        for name, (model, kind) in degrade_models.items():
+            mdl = clone(model).fit(clean[kind][train], y[train])
+            for (frac, seed), data in conditions.items():
+                pred = mdl.predict(data[kind][test])
+                rows.append({"model": name, "frac": frac, "seed": seed, "fold": k,
+                             "macro_f1": f1_score(y[test], pred, average="macro", zero_division=0)})
+    return pd.DataFrame(rows)
+
+
+degrade_res = cached("robustness", robustness_experiment) # CACHE
+per_fold = degrade_res.groupby(["model", "frac", "fold"], as_index=False)["macro_f1"].mean()
+curve = per_fold.groupby(["model", "frac"])["macro_f1"].agg(["mean", "std"])
+
+for name in degrade_models:
+    assert np.isclose(curve.loc[(name, 0.0), "mean"], summary.loc[name, ("macro_f1", "mean")]), name
+```
+# Results
+
+## Seen species (variant A)
+
+```{python}
+#| code-summary: "Show summary of model results"
+display(summary)
+```
+
+The presence control performs well above chance, confirming that labelling patterns alone carry order information. Geometry features does however add about 0.32 to macro-F1. Tree ensembles outperform linear models by 0.13–0.21, which indicates non-linear relations in the data. Adding presence labels improves performance on logistic regression, suggesting that median imputation discards information the boosted trees use.
+
+```{python}
+#| code-summary: Calculate mean and std for macro-F1 and balanced accuracy on the results
+#| label: tbl-results
+#| tbl-cap: "Seen species: macro-F1 and balanced accuracy, mean ± SD over 5 folds."
+def mean_sd(col):
+    return (summary[(col, "mean")].map("{:.3f}".format) + " ± "
+            + summary[(col, "std")].map("{:.3f}".format))
+
+pd.DataFrame({"Macro-F1": mean_sd("macro_f1"), "Balanced accuracy": mean_sd("balanced_acc")})
+```
+
+## Unseen data (variant B)
+
+```{python}
+#| code-summary: Print comparison table on recall between variant A and B
+#| label: tbl-compare
+#| tbl-cap: "Recall of main model per animal order on both variant A and B."
+compare
+```
+
+Most orders keep most of their recall when the species itself is new (@tbl-compare). Primates go from `{python} f"{compare.loc['Primates', 'Seen species']:.2f}"` to `{python} f"{compare.loc['Primates', 'Unseen species']:.2f}"`. Carnivora go from `{python} f"{compare.loc['Carnivora', 'Seen species']:.2f}"` to `{python} f"{compare.loc['Carnivora', 'Unseen species']:.2f}"`. Perissodactyla lowers by a large margin from `{python} f"{compare.loc['Perissodactyla', 'Seen species']:.2f}"` to `{python} f"{compare.loc['Perissodactyla', 'Unseen species']:.2f}"`. 
+
+The heatmap shows that these errors are systematic (@fig-loso). Held-out horses, zebras and rhinos are assigned to Artiodactyla in `{python} f"{loso.loc[loso['order'] == 'Perissodactyla', 'Artiodactyla'].min():.0%}"`–`{python} f"{loso.loc[loso['order'] == 'Perissodactyla', 'Artiodactyla'].max():.0%}"` of cases. Held-out rodents often end up in Carnivora. With one perissodactyl species held out, only `{python} int(n_species['Perissodactyla'] - 1)` remain in the training set, with it also containing  `{python} int(n_species['Artiodactyla'])` artiodactyl species. The median skeletons of the two orders are largely similar (@fig-skeletons).
+
+
+```{python}
+#| code-summary: "Create heatmap"
+#| label: fig-loso
+#| fig-cap: "Share of each held-out animals per species predicted as each order by the main model. The framed cell is the correct order showing the recall. Species are grouped by true order and sorted by recall. Numbers in brackets are animals per species."
+true_orders = [o for o in ORDER_LIST if o in multi_species_orders]
+loso_sorted = pd.concat(
+    [loso[loso["order"] == o].sort_values("recall", ascending=False) for o in true_orders]
+).reset_index(drop=True)
+shares = loso_sorted.reindex(columns=ORDER_LIST).fillna(0).to_numpy()   # species x predicted order
+
+fig, ax = plt.subplots(figsize=(7, 0.24 * len(loso_sorted) + 1.6))
+ax.imshow(shares, cmap="Blues", vmin=0, vmax=1, aspect="auto")
+
+for i, row in loso_sorted.iterrows():
+    for j in range(len(ORDER_LIST)):
+        if shares[i, j] >= 0.05:
+            ax.text(j, i, f"{shares[i, j]:.2f}", ha="center", va="center", fontsize=7,
+                    color="white" if shares[i, j] > 0.5 else "black")
+    j_true = ORDER_LIST.index(row["order"])                                # frame the correct order
+    ax.add_patch(Rectangle((j_true - 0.5, i - 0.5), 1, 1, fill=False, edgecolor="#f47230", lw=1.5))
+
+for order in true_orders:                                                  # separate and label groups
+    rows = np.where(loso_sorted["order"] == order)[0]
+    if rows[0] > 0:
+        ax.axhline(rows[0] - 0.5, color="black", lw=1)
+    ax.text(len(ORDER_LIST) - 0.3, rows.mean(), order, rotation=-90,
+            ha="left", va="center", fontsize=8, fontweight="bold")
+
+ax.set_yticks(range(len(loso_sorted)),
+              [f"{s} ({n})" for s, n in zip(loso_sorted["species"], loso_sorted["n"])], fontsize=7)
+ax.set_xticks(range(len(ORDER_LIST)), ORDER_LIST, fontsize=8)
+ax.xaxis.tick_top()
+plt.setp(ax.get_xticklabels(), rotation=45, ha="left")
+ax.set_xlabel("Predicted order")
+ax.xaxis.set_label_position("top")
+for side in ax.spines.values():
+    side.set_visible(False)
+fig.tight_layout()
+plt.show()
+```
+
+```{python}
+#| code-summary: Show table
+#| label: tbl-perisso
+#| tbl-cap: "Where held-out Perissodactyla species end up: share of their animals predicted as each order."
+(loso[loso["order"] == "Perissodactyla"]
+ .set_index("species")[["n", "Perissodactyla", "Artiodactyla", "Carnivora"]]
+ .round(2))
+```
+
+```{python}
+#| code-summary: "Median skeletons of orders drawn on top of each other"
+#| label: fig-skeletons
+#| fig-cap: "Median side-view skeleton per order, for two pairs the main model often confuses and one pair it rarely confuses (share of the first order's animals predicted as the second, seen species). Animals are mirrored to face right, left and right limbs are averaged, and each skeleton is rotated and scaled so the tail root (left) and neck (right) lie on the same horizontal line of length 1. Only animals with all nine joints labelled are used; joint positions are medians per joint."
+JOINTS = ["nose", "neck", "root_tail", "shoulder", "elbow", "f_paw", "hip", "knee", "b_paw"]
+BONES = [("nose", "neck"), ("neck", "root_tail"),
+         ("neck", "shoulder"), ("shoulder", "elbow"), ("elbow", "f_paw"),
+         ("root_tail", "hip"), ("hip", "knee"), ("knee", "b_paw")]
+
+
+def side_view_skeleton(xy_raw):
+    xy_m, _ = mirror(xy_raw)
+    pts = {j: (xy_m[:, KEYPOINT_MAP[j]] if j in KEYPOINT_MAP
+            else np.nanmean(np.stack([xy_m[:, KEYPOINT_MAP[f"l_{j}"]],
+                                    xy_m[:, KEYPOINT_MAP[f"r_{j}"]]]), axis=0))
+            for j in JOINTS}
+
+    body = pts["neck"] - pts["root_tail"]
+    length = np.linalg.norm(body, axis=1)
+    angle = np.arctan2(body[:, 1], body[:, 0])
+    cos, sin = np.cos(-angle), np.sin(-angle)
+    out = {}
+    for j, p in pts.items():
+        d = (p - pts["neck"]) / length[:, None]
+        out[j] = np.stack([d[:, 0] * cos - d[:, 1] * sin, d[:, 0] * sin + d[:, 1] * cos], axis=1)
+    return out
+
+
+skel = side_view_skeleton(xy)
+complete = np.all([~np.isnan(skel[j][:, 0]) for j in JOINTS], axis=0)    # all nine joints present
+
+PAIRS = [("Perissodactyla", "Artiodactyla"), ("Lagomorpha", "Rodentia"), ("Primates", "Carnivora")]
+COLORS = ["#257de0", "#f47230"]
+
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.4), sharex=True, sharey=True)
+for ax, (order_a, order_b) in zip(axes, PAIRS):
+    for order, color in zip([order_a, order_b], COLORS):
+        mask = complete & (df["order"] == order).to_numpy()
+        m = {j: np.nanmedian(skel[j][mask], axis=0) for j in JOINTS}
+        for a, b in BONES:
+            ax.plot([m[a][0], m[b][0]], [m[a][1], m[b][1]], color=color, lw=2.5,
+                    solid_capstyle="round", alpha=0.85)
+        ax.scatter([m[j][0] for j in JOINTS], [m[j][1] for j in JOINTS], s=14, color=color, zorder=3)
+        ax.plot([], [], color=color, lw=2.5, label=f"{order} (n = {mask.sum()})")
+    confused = cm_main[ORDER_LIST.index(order_a), ORDER_LIST.index(order_b)]
+    ax.set_title(f"{order_a} predicted as {order_b}: {confused:.0%}", fontsize=8.5)
+    ax.set_aspect("equal")
+    ax.legend(fontsize=7.5, loc="upper center", bbox_to_anchor=(0.5, -0.02), frameon=False)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for side in ax.spines.values():
+        side.set_visible(False)
+fig.tight_layout()
+plt.show()
+```
+
+## Robustness to missing keypoints (variant C)
+
+```{python}
+#| label: fig-robust
+#| fig-cap: "Macro-F1 when a share of the labelled keypoints is hidden in the test fold only. Each line depicts the mean over 5 folds. The dashed line depicts the keypoint-presence model without hidden keypoints."
+fig, ax = plt.subplots(figsize=(6, 4))
+for name in degrade_models:
+    c = curve.loc[name]
+    x = np.array(c.index) * 100
+    ax.plot(x, c["mean"], marker="o", label=name)
+    ax.fill_between(x, c["mean"] - c["std"], c["mean"] + c["std"], alpha=0.2)
+ax.axhline(curve.loc[(PRESENCE, 0.0), "mean"], ls="--", c="grey", lw=1)
+ax.set(xlabel="Percentage of labelled keypoints hidden at test time", ylabel="Macro-F1", ylim=(0, None))
+ax.legend(fontsize=8)
+fig.tight_layout()
+plt.show()
+```
+
+Performance falls steadily as keypoints are hidden (@fig-robust): the main model drops from `{python} f"{curve.loc[(MAIN_MODEL, 0.0), 'mean']:.3f}"` to `{python} f"{curve.loc[(MAIN_MODEL, 0.2), 'mean']:.3f}"` with 20% hidden and to `{python} f"{curve.loc[(MAIN_MODEL, 0.4), 'mean']:.3f}"` with 40% hidden. Its lead over logistic regression shrinks from `{python} f"{curve.loc[(MAIN_MODEL, 0.0), 'mean'] - curve.loc[(LOGREG, 0.0), 'mean']:.2f}"` to `{python} f"{curve.loc[(MAIN_MODEL, 0.4), 'mean'] - curve.loc[(LOGREG, 0.4), 'mean']:.2f}"`, so the non-linear gains depend on nearly complete skeletons. At about 30% hidden, the main model reaches the score the presence control achieves on clean data.
+
+## Errors and feature importance
+
+
+```{python}
+#| label: fig-confusion
+#| fig-cap: "Row-normalised confusion matrix of the main model (seen species). Related orders are placed next to each other."
+fig, ax = plt.subplots(figsize=(7, 6))
+ConfusionMatrixDisplay(cm_main, display_labels=ORDER_LIST).plot(
+    ax=ax, values_format=".2f", cmap="Blues", colorbar=False)
+ax.set(xlabel="Predicted order", ylabel="True order")
+plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+fig.tight_layout()
+plt.show()
+```
+
+```{python}
+#| label: fig-importance
+#| fig-cap: "Permutation importance of the main model"
+importance = pd.Series(model_results[MAIN_MODEL]["importance"], index=X.columns).sort_values()
+
+fig, ax = plt.subplots(figsize=(6, 5))
+importance.plot.barh(ax=ax)
+ax.set_xlabel("Drop in macro-F1 when the feature is shuffled")
+fig.tight_layout()
+plt.show()
+```
+
+Errors concentrate in a few pairs (@fig-confusion). Perissodactyla is mistaken for Artiodactyla (`{python} f"{cm_main[ORDER_LIST.index('Perissodactyla'), ORDER_LIST.index('Artiodactyla')]:.2f}"`), Lagomorpha for Rodentia (`{python} f"{cm_main[ORDER_LIST.index('Lagomorpha'), ORDER_LIST.index('Rodentia')]:.2f}"`) and Rodentia for Carnivora (`{python} f"{cm_main[ORDER_LIST.index('Rodentia'), ORDER_LIST.index('Carnivora')]:.2f}"`), while Primates are recognised best (`{python} f"{cm_main[ORDER_LIST.index('Primates'), ORDER_LIST.index('Primates')]:.2f}"`). The confusions follow both relatedness (rabbits with rodents) and shared locomotion (hoofed runners). The most important features are `{python} importance.index[-1]`, `{python} importance.index[-2]` and `{python} importance.index[-3]` (@fig-importance). Of the top four, `{python} sum(f in ["log_eyes_head", "log_shoulders_front", "log_hips_hind"] for f in importance.index[-4:])` are viewpoint proxies.
+
+# Discussion & Conclusion
+
+The results as demonstrated in this report reveal a significant taxonomic signal in keypoint proportions from human-labelled animal skeletons. For some orders, such as primates and carnivores it transfers to unseen species with little loss. Transfer seems however to be order-dependent and fails for Perissodactyla. A biological interpretation is that a held-out perissodactyl leaves only two species to learn from, and that horses and zebras share a long-legged, cursorial build with many artiodactyls. 
+
+Lagomorphs are relatively often intermixed with rodents, which aligns with the close biological  distance. The skeletons constructed by their median keypoints differ however (@fig-skeletons). The model thus learns body plans rather than evolutionary distance, and similar shapes across groups limit what 2D proportions can accurately predict, which falls in line with transfer following biological distance [@yu2021].
+
+The importance ranking shows that one viewpoint proxy ranks second and most posture features have a high importance as well. Primates have a median torso tilt of `{python} f"{X.loc[df['order'] == 'Primates', 'torso_tilt'].median():.0f}"` degrees, reflecting that they are often photographed sitting upright. Part of the signal therefore reflects how an order is typically photographed and behaves rather than how it is built, which may not hold for camera-trap imagery; an ablation without viewpoint proxies would quantify this.
+
+Robustness is limited, so practical use requires high-confidence keypoints or training with simulated which-keypoint-is-present. Further limitations are the 2D setting, a complete-limb filter that favours side-on poses, human annotations rather than pose-estimator output (so the scores are an upper bound), random hiding rather than realistic occlusion (with models never trained on missing points), single-species orders that could not be held out, and untuned hyperparameters.
+
+## Impact
+
+The value of the classifier application in this report comes from its combinatorial potential with existing pose models. Adding this classifier could give a broad order-level prediction for the label for species the pose model was not trained on. Most orders keep their recall relatively well on unseen data. The classification could be used to guide the choice of training species or a specialist pose model or to flag keypoint annotations that disagree with the matched order-classification. The model only processes 15 features per animal, so it adds negligible computation to the pose model, and could help extend behavioural monitoring to taxa with few datapoint available. It runs on a CPU, even on edge devices, with a far smaller energy footprint than image classifiers.
+
+The risks stem from systemic errors. The orders with the worst performance are underrepresented in the AP-10K dataset. Used for model selection, errors would cascade by misclassifications leading to poorer keypoint data, which in turn reinforces taxonomic bias in the resulting data. The existing classifier always outputs a known order, meaning that animals belonging to orders not in this dataset would be misclassified. Widespread automation invites over-reliance in place of expert judgement. Responsible deployment would require calibrated confidence, open-set rejection, per-order reporting and expert review.
+
+Keypoint proportions place most unseen species in the correct order, outperforming models that only consider which keypoints are labelled. They fall short when a larger order has a near-identical skeleton (e.g. Perissodactyla). Keypoints occlusion has a large impact on performance, with the model matching the which-keypoint-is-labelled model at 30% hidden.
+
+# AI usage statement {.unnumbered}
+
+I used AI for some of the coding parts, especially in the Leave-one-out analysis, the mirroring, the asserts and some parts of the data visualisation. I also used the same model for grammar checking purposes.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
