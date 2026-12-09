@@ -137,10 +137,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span class="menu-text">Project proposal</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="./project.html"> 
-<span class="menu-text">Project report</span></a>
-  </li>  
-  <li class="nav-item">
     <a class="nav-link" href="./report.html"> 
 <span class="menu-text">Final report</span></a>
   </li>  
@@ -297,67 +293,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 
 </main> <!-- /main -->
-<script>
-
-(function () {
-
-  const widget = document.querySelector('.video-widget');
-
-  if (!widget) return;
-
-
-
-  const btn = document.createElement('button');
-
-  btn.className = 'video-toggle-btn';
-
-  btn.textContent = '\u2212';  // Unicode minus sign
-
-  widget.appendChild(btn);
-
-
-
-  btn.addEventListener('click', () => {
-
-    widget.classList.toggle('collapsed');
-
-    btn.textContent = widget.classList.contains('collapsed') ? '+' : '\u2212';
-
-  });
-
-
-
-  const MARGIN_TOP = 70;
-
-  const MARGIN_BOTTOM = 20;
-
-
-
-  function clampPosition() {
-
-    const vh = window.innerHeight;
-
-    const widgetH = widget.offsetHeight;
-
-    const maxTop = vh - widgetH - MARGIN_BOTTOM;
-
-    const clampedTop = Math.min(MARGIN_TOP, maxTop);
-
-    widget.style.top = clampedTop + 'px';
-
-  }
-
-
-
-  window.addEventListener('scroll', clampPosition, { passive: true });
-
-  window.addEventListener('resize', clampPosition);
-
-  clampPosition();
-
-})();
-
-</script>
 <script id="quarto-html-after-body" type="application/javascript">
   window.document.addEventListener("DOMContentLoaded", function (event) {
     const icon = "";

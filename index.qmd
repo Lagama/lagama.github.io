@@ -17,7 +17,6 @@ format:
     css: 
       - assets/styles.css
       - assets/sticky-video.css
-    include-after-body: assets/sticky-video.html
 engine: jupyter
 jupyter: python3
 ---

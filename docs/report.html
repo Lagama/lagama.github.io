@@ -159,10 +159,6 @@ div.csl-indent {
 <span class="menu-text">Project proposal</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="./project.html"> 
-<span class="menu-text">Project report</span></a>
-  </li>  
-  <li class="nav-item">
     <a class="nav-link active" href="./report.html" aria-current="page"> 
 <span class="menu-text">Final report</span></a>
   </li>  
@@ -277,7 +273,7 @@ div.csl-indent {
 </section>
 <section id="notebook-setup" class="level1 unnumbered">
 <h1 class="unnumbered">Notebook setup</h1>
-<div id="096914ee" class="cell" data-execution_count="1">
+<div id="33115c1d" class="cell" data-execution_count="1">
 <details class="code-fold">
 <summary>Define imports and paths</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> warnings</span>
@@ -313,7 +309,7 @@ div.csl-indent {
 <span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>annotations_path <span class="op">=</span> ap_10k_path <span class="op">/</span> <span class="st">"annotations"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 </div>
-<div id="0a80dfbf" class="cell" data-execution_count="2">
+<div id="4a8e9a23" class="cell" data-execution_count="2">
 <details class="code-fold">
 <summary>Define constants</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="lst-constants"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="lst-constants-1"><a href="#lst-constants-1" aria-hidden="true" tabindex="-1"></a> <span class="co"># Define constants</span></span>
@@ -373,7 +369,7 @@ div.csl-indent {
 </section>
 <section id="data" class="level1" data-number="1">
 <h1 data-number="1"><span class="header-section-number">1</span> Data</h1>
-<div id="74bcc056" class="cell" data-execution_count="4">
+<div id="ad36f283" class="cell" data-execution_count="4">
 <details class="code-fold">
 <summary>Load data from split1 and check data structure for errors</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> load_annotations(paths):</span>
@@ -433,7 +429,7 @@ div.csl-indent {
 <span id="cb2-55"><a href="#cb2-55" aria-hidden="true" tabindex="-1"></a>entry_check(total_df)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 </div>
-<div id="62539441" class="cell" data-execution_count="5">
+<div id="311ef58c" class="cell" data-execution_count="5">
 <details class="code-fold">
 <summary>Include animal order in source data</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>total_df[<span class="st">"order"</span>] <span class="op">=</span> total_df[<span class="st">"family"</span>].<span class="bu">map</span>(FAMILY_TO_ORDER)</span>
@@ -590,7 +586,7 @@ Table&nbsp;1: First five rows of the loaded AP-10K dataset
 </figure>
 </div>
 </div>
-<div id="7aef8e82" class="cell" data-execution_count="7">
+<div id="c62e93a1" class="cell" data-execution_count="7">
 <details class="code-fold">
 <summary>Keypoints to arrays function</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> keypoints_to_array(df):</span>
@@ -824,7 +820,7 @@ Table&nbsp;3: The 15 pose features, computed per side and averaged over left and
 </div>
 </figure>
 </div>
-<div id="035f3b9c" class="cell" data-execution_count="9">
+<div id="8c975908" class="cell" data-execution_count="9">
 <details class="code-fold">
 <summary>Supporting functions for feature creation from keypoints</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> facing_direction(xy):</span>
@@ -887,7 +883,7 @@ Table&nbsp;3: The 15 pose features, computed per side and averaged over left and
 <span id="cb7-58"><a href="#cb7-58" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> np.degrees(np.arctan2(d[:, <span class="dv">0</span>], <span class="op">-</span>d[:, <span class="dv">1</span>]))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 </div>
-<div id="a64e63c6" class="cell" data-execution_count="10">
+<div id="228d1115" class="cell" data-execution_count="10">
 <details class="code-fold">
 <summary>make_features() function - Create 15 different features from a set of keypoints</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> make_features(xy_raw):</span>
@@ -961,7 +957,7 @@ Table&nbsp;3: The 15 pose features, computed per side and averaged over left and
 <p>The main model employed is a histogram-based gradient-boosted tree classifier. <span class="citation" data-cites="grinsztajn2022">Grinsztajn et al. (<a href="#ref-grinsztajn2022" role="doc-biblioref">2022</a>)</span> show that tree ensemble models are relatively strong on small tabular feature sets, which aligns with the data we are working with. The model handles missing values natively, which is crucial given that up to 63% of values are missing per feature. Balanced class weights also counter class imbalance.</p>
 <p>Control model as a baseline consisted of a majority-class dummy classifier; a boosted trees model trained on presence flags; which keypoints are labelled per animal. It further included a logistic regression and linear discriminant analysis with median imputation and standardisation. Second checks were done using a logistic regression with presence flags and a random forest model. The presence control is needed to ensure our model captures order through geometry, without relying on only on labelling patterns, such as occlusion of keypoints. Default hyperparameters were used on all models.</p>
 <p>Furthermore, three different types of train- and test-data were used to simulate real-world circumstances. - <strong>Variant A (seen species).</strong> Five-fold <code>StratifiedGroupKFold</code>, stratified by order and grouped by image to ensure multiple animals in one photograph do not span both the training and test sets. Folds were uniformly shared by all models. - <strong>Variant B (unseen species).</strong> Leave-one-species-out for the 48 species in the five orders with at least two species (king cheetah held out with cheetah). Lagomorpha and Proboscidea, each a single species, remained in training only. The metric is the share of a held-out species assigned to the correct order. - <strong>Variant C (robustness).</strong> Models trained on training data from Variant A were tested on test data with 10–40% of labelled keypoints randomly hidden. Hiding labelled keypoints simulates a pose estimator that misses body parts.</p>
-<div id="c37162e6" class="cell" data-execution_count="11">
+<div id="bd691fad" class="cell" data-execution_count="11">
 <details class="code-fold">
 <summary>Define models and the cross-validation function</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>dummy <span class="op">=</span> DummyClassifier(strategy<span class="op">=</span><span class="st">"most_frequent"</span>)</span>
@@ -1004,7 +1000,7 @@ Table&nbsp;3: The 15 pose features, computed per side and averaged over left and
 </details>
 </div>
 <hr>
-<div id="b608bf08" class="cell" data-execution_count="12">
+<div id="bfc8671b" class="cell" data-execution_count="12">
 <details class="code-fold">
 <summary>Create stratified folds by order and grouped by image; hardcode the folds into the DataFrame</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>sgkf <span class="op">=</span> StratifiedGroupKFold(n_splits<span class="op">=</span><span class="dv">5</span>, shuffle<span class="op">=</span><span class="va">True</span>, random_state<span class="op">=</span>SEED)</span>
@@ -1022,7 +1018,7 @@ Table&nbsp;3: The 15 pose features, computed per side and averaged over left and
 </div>
 <section id="seen-species-variant-a" class="level3" data-number="2.2.1">
 <h3 data-number="2.2.1" class="anchored" data-anchor-id="seen-species-variant-a"><span class="header-section-number">2.2.1</span> Seen species (variant A)</h3>
-<div id="2f17b096" class="cell" data-execution_count="13">
+<div id="fafab0da" class="cell" data-execution_count="13">
 <details class="code-fold">
 <summary>Run all models on seen data (variant A)</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>Xv <span class="op">=</span> X.to_numpy()</span>
@@ -1062,7 +1058,7 @@ Table&nbsp;3: The 15 pose features, computed per side and averaged over left and
 </section>
 <section id="unseen-species-variant-b" class="level3" data-number="2.2.2">
 <h3 data-number="2.2.2" class="anchored" data-anchor-id="unseen-species-variant-b"><span class="header-section-number">2.2.2</span> Unseen species (variant B)</h3>
-<div id="ec6e54ab" class="cell" data-execution_count="14">
+<div id="0a83e3a9" class="cell" data-execution_count="14">
 <details class="code-fold">
 <summary>Leave one species out</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>cm_main <span class="op">=</span> confusion_matrix(y, model_results[MAIN_MODEL][<span class="st">"pred"</span>], labels<span class="op">=</span>ORDER_LIST, normalize<span class="op">=</span><span class="st">"true"</span>)</span>
@@ -1097,7 +1093,7 @@ Table&nbsp;3: The 15 pose features, computed per side and averaged over left and
 </section>
 <section id="robustness-to-missing-keypoints-variant-c" class="level3" data-number="2.2.3">
 <h3 data-number="2.2.3" class="anchored" data-anchor-id="robustness-to-missing-keypoints-variant-c"><span class="header-section-number">2.2.3</span> Robustness to missing keypoints (variant C)</h3>
-<div id="d30046f4" class="cell" data-execution_count="15">
+<div id="a9778770" class="cell" data-execution_count="15">
 <details class="code-fold">
 <summary>Hide keypoints in the test fold and re-score</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> degrade(xy_raw, perc, seed<span class="op">=</span>SEED):</span>
@@ -1154,7 +1150,7 @@ Table&nbsp;3: The 15 pose features, computed per side and averaged over left and
 <h1 data-number="3"><span class="header-section-number">3</span> Results</h1>
 <section id="seen-species-variant-a-1" class="level2" data-number="3.1">
 <h2 data-number="3.1" class="anchored" data-anchor-id="seen-species-variant-a-1"><span class="header-section-number">3.1</span> Seen species (variant A)</h2>
-<div id="b7c7e4ff" class="cell" data-execution_count="16">
+<div id="e6b5f004" class="cell" data-execution_count="16">
 <details class="code-fold">
 <summary>Show summary of model results</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>display(summary)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -1680,67 +1676,6 @@ Yu, Hang, Yufei Xu, Jing Zhang, Wei Zhao, Ziyu Guan, and Dacheng Tao. 2021. <spa
 </section>
 
 </main> <!-- /main -->
-<script>
-
-(function () {
-
-  const widget = document.querySelector('.video-widget');
-
-  if (!widget) return;
-
-
-
-  const btn = document.createElement('button');
-
-  btn.className = 'video-toggle-btn';
-
-  btn.textContent = '\u2212';  // Unicode minus sign
-
-  widget.appendChild(btn);
-
-
-
-  btn.addEventListener('click', () => {
-
-    widget.classList.toggle('collapsed');
-
-    btn.textContent = widget.classList.contains('collapsed') ? '+' : '\u2212';
-
-  });
-
-
-
-  const MARGIN_TOP = 70;
-
-  const MARGIN_BOTTOM = 20;
-
-
-
-  function clampPosition() {
-
-    const vh = window.innerHeight;
-
-    const widgetH = widget.offsetHeight;
-
-    const maxTop = vh - widgetH - MARGIN_BOTTOM;
-
-    const clampedTop = Math.min(MARGIN_TOP, maxTop);
-
-    widget.style.top = clampedTop + 'px';
-
-  }
-
-
-
-  window.addEventListener('scroll', clampPosition, { passive: true });
-
-  window.addEventListener('resize', clampPosition);
-
-  clampPosition();
-
-})();
-
-</script>
 <script id="quarto-html-after-body" type="application/javascript">
   window.document.addEventListener("DOMContentLoaded", function (event) {
     const icon = "";
