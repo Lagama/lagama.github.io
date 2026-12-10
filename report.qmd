@@ -10,6 +10,7 @@ format:
     toc-location: left
     toc-title: "Contents"
     toc-depth: 3
+    page-layout: full
     number-sections: true
     code-fold: true
     code-tools: true
@@ -242,7 +243,7 @@ total_df.head(5)
 ```
 
 ```{python}
-#| code-summary: "Keypoints to arrays function"
+#| code-summary: "Filter out incomplete limbs and define the keypoints to array function"
 def keypoints_to_array(df):
     # xy: (animals, 17 keypoints, x/y) with NaN for unlabelled points; labelled: (animals, 17)
     keypoints = np.array(df["keypoints"].tolist(), dtype=float).reshape(-1, 17, 3)
@@ -452,6 +453,7 @@ The main model employed is a histogram-based gradient-boosted tree classifier. @
 Control model as a baseline consisted of a majority-class dummy classifier; a boosted trees model trained on presence flags; which keypoints are labelled per animal. It further included a logistic regression and linear discriminant analysis with median imputation and standardisation. Second checks were done using a logistic regression with presence flags and a random forest model. The presence control is needed to ensure our model captures order through geometry, without relying on only on labelling patterns, such as occlusion of keypoints. Default hyperparameters were used on all models.
 
 Furthermore, three different types of train- and test-data were used to simulate real-world circumstances.
+
 - **Variant A (seen species).** Five-fold `StratifiedGroupKFold`, stratified by order and grouped by image to ensure multiple animals in one photograph do not span both the training and test sets. Folds were uniformly shared by all models.
 - **Variant B (unseen species).** Leave-one-species-out for the 48 species in the five orders with at least two species (king cheetah held out with cheetah). Lagomorpha and Proboscidea, each a single species, remained in training only. The metric is the share of a held-out species assigned to the correct order.
 - **Variant C (robustness).** Models trained on training data from Variant A were tested on test data with 10–40% of labelled keypoints randomly hidden. Hiding labelled keypoints simulates a pose estimator that misses body parts.
@@ -668,7 +670,7 @@ compare
 
 Most orders keep most of their recall when the species itself is new (@tbl-compare). Primates go from `{python} f"{compare.loc['Primates', 'Seen species']:.2f}"` to `{python} f"{compare.loc['Primates', 'Unseen species']:.2f}"`. Carnivora go from `{python} f"{compare.loc['Carnivora', 'Seen species']:.2f}"` to `{python} f"{compare.loc['Carnivora', 'Unseen species']:.2f}"`. Perissodactyla lowers by a large margin from `{python} f"{compare.loc['Perissodactyla', 'Seen species']:.2f}"` to `{python} f"{compare.loc['Perissodactyla', 'Unseen species']:.2f}"`. 
 
-The heatmap shows that these errors are systematic (@fig-loso). Held-out horses, zebras and rhinos are assigned to Artiodactyla in `{python} f"{loso.loc[loso['order'] == 'Perissodactyla', 'Artiodactyla'].min():.0%}"`–`{python} f"{loso.loc[loso['order'] == 'Perissodactyla', 'Artiodactyla'].max():.0%}"` of cases. Held-out rodents often end up in Carnivora. With one perissodactyl species held out, only `{python} int(n_species['Perissodactyla'] - 1)` remain in the training set, with it also containing  `{python} int(n_species['Artiodactyla'])` artiodactyl species. The median skeletons of the two orders are largely similar (@fig-skeletons).
+The heatmap shows that these errors are systematic (@fig-loso). Held-out horses, zebras and rhinos are assigned to Artiodactyla in `{python} f"{loso.loc[loso['order'] == 'Perissodactyla', 'Artiodactyla'].min():.0%}"`–`{python} f"{loso.loc[loso['order'] == 'Perissodactyla', 'Artiodactyla'].max():.0%}"` of cases. Held-out rodents often end up in Carnivora. With one perissodactyl species held out, only `{python} int(n_species['Perissodactyla'] - 1)` remain in the training set, with it also containing  `{python} int(n_species['Artiodactyla'])` species belonging to the Artiodactyla. The median skeletons of the two orders are largely similar (@fig-skeletons).
 
 
 ```{python}

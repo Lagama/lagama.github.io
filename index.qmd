@@ -10,6 +10,7 @@ format:
     toc-location: left
     toc-title: "Contents"
     toc-depth: 3
+    page-layout: full
     number-sections: true
     code-fold: true
     code-tools: true
