@@ -26,6 +26,14 @@ engine: jupyter
 jupyter: python3
 ---
 
+```{=html}
+<div class="video-widget">
+    <div style="position: relative; width: 100%; height: 0; padding-bottom: 56.25%">
+        <iframe src="https://tilburguniversity.cloud.panopto.eu/Panopto/Pages/Embed.aspx?id=d95ca81d-5926-40f9-97dc-b51e00dd2ebd&autoplay=false&offerviewer=true&showtitle=true&showbrand=true&captions=false&interactivity=all" style="border: 1px solid #464646; position: absolute; top: 0; left: 0; width: 100%; height: 100%; box-sizing: border-box;" allowfullscreen allow="autoplay" aria-label="Panopto Embedded Video Player" aria-description="Thursday, 10 December 2026 at 23:59:11"></iframe>
+    </div>
+</div>
+```
+
 <div style="display: flex; justify-content: center; align-items: center; gap: 20px;">
   <img src="images/logoenvisionboxbio.jpg" style="height: 80px; width: auto; object-fit: contain;" />
   <img src="images/logo-department.png" style="height: 80px; width: auto; object-fit: contain;" />
